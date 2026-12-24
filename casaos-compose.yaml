@@ -4,6 +4,13 @@ services:
     image: pppoe-ip-manager:local
     pull_policy: never
     restart: unless-stopped
+    # Cap container logs: without this, Docker's json-file log grows forever
+    # and can fill the disk. 10 MB x 3 files = 30 MB maximum.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "8088:5000"
     volumes:

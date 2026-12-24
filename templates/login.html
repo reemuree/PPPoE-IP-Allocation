@@ -10,10 +10,10 @@
 <body class="login-body">
   <main class="login-card">
     <div class="brand brand-login">
-      <span class="brand-mark" aria-hidden="true">IP</span>
+      <span class="brand-mark" aria-hidden="true">◉</span>
       <div>
         <div class="brand-name">PPPoE IP Manager</div>
-        <div class="brand-sub">MikroTik allocation monitor</div>
+        <div class="brand-sub">Padma Online · MikroTik NetOps</div>
       </div>
     </div>
     <form method="post" action="{{ url_for('login') }}" autocomplete="on">
@@ -29,7 +29,7 @@
       {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
       <button class="btn btn-primary btn-block" type="submit">Sign in</button>
     </form>
-    <p class="muted small">Read-only access to your router. Administrator sign-in required.</p>
+    <p class="muted small">IP allocation, live PPPoE traffic, probable-service view and routing — in one place.</p>
   </main>
 </body>
 </html>

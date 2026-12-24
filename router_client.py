@@ -13,7 +13,9 @@ import logging
 import os
 import socket
 import ssl
+import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -166,30 +168,100 @@ def _close(api) -> None:
             pass
 
 
-def fetch_snapshot(cfg: RouterConfig) -> dict[str, Any]:
-    """Read routes, PPP secrets, active sessions and PPPoE interface counters in one connection."""
-    started = time.monotonic()
-    api = None
+# --------------------------------------------------------------------------- shared session
+# The monitors poll the router every few seconds. Opening a fresh API
+# connection for every poll makes RouterOS log "user X logged in/out via api"
+# every ~12 s, which floods the memory log (default 1000 lines) and pushes
+# out real events. So short reads share ONE persistent connection, reused
+# across polls and threads; a login line then appears only when the app
+# starts or the connection has to be re-established. Long-running work
+# (traceroute) uses dedicated=True so it never blocks the monitors.
+_session_lock = threading.RLock()
+_session_api = None
+_session_key: tuple | None = None
+
+_CONNECTION_ERRORS = (ConnectionClosed, LibRouterosError, OSError, socket.timeout, TimeoutError)
+
+
+def _cfg_key(cfg: RouterConfig) -> tuple:
+    return (cfg.host, cfg.port, cfg.username, cfg.password, cfg.use_ssl, cfg.timeout)
+
+
+def _alive(api) -> bool:
+    """Cheap liveness probe for a cached connection (no login involved)."""
     try:
+        next(iter(api.path("system", "identity").select("name")), None)
+        return True
+    except TrapError:
+        return True  # router answered; connection is fine, just a permission quirk
+    except Exception:
+        return False
+
+
+def _drop_session() -> None:
+    global _session_api, _session_key
+    _close(_session_api)
+    _session_api = None
+    _session_key = None
+
+
+@contextmanager
+def session(cfg: RouterConfig, dedicated: bool = False):
+    """Yield an API connection.
+
+    Default: the shared persistent connection (serialised with a lock, since
+    one RouterOS API connection cannot run concurrent commands). If the
+    cached connection died (router reboot, idle drop), it is re-established
+    transparently before use, and dropped if it fails mid-use so the next
+    poll reconnects.
+    """
+    if dedicated:
         api = _connect(cfg)
-        routes = _read(api, ("ip", "route"), ROUTE_FIELDS)
-        secrets = _read(api, ("ppp", "secret"), SECRET_FIELDS)
-        active = _read(api, ("ppp", "active"), ACTIVE_FIELDS)
-        try:  # traffic counters are optional: a permission problem here must not break the IP view
-            interfaces = [
-                {k: row.get(k) for k in INTERFACE_FIELDS}
-                for row in _read(api, ("interface",), INTERFACE_FIELDS)
-                if str(row.get("type") or "") == "pppoe-in"
-            ]
-        except TrapError as exc:
-            log.warning("Could not read /interface (traffic counters disabled): %s", exc)
-            interfaces = None
+        try:
+            yield api
+        finally:
+            _close(api)
+        return
+
+    global _session_api, _session_key
+    with _session_lock:
+        if _session_api is not None and _session_key != _cfg_key(cfg):
+            _drop_session()
+        if _session_api is not None and not _alive(_session_api):
+            log.info("Cached router API connection is dead; reconnecting")
+            _drop_session()
+        if _session_api is None:
+            _session_api = _connect(cfg)
+            _session_key = _cfg_key(cfg)
+        try:
+            yield _session_api
+        except _CONNECTION_ERRORS:
+            _drop_session()
+            raise
+
+
+def fetch_snapshot(cfg: RouterConfig) -> dict[str, Any]:
+    """Read routes, PPP secrets, active sessions and PPPoE interface counters
+    over the shared API connection (no fresh login per call)."""
+    started = time.monotonic()
+    try:
+        with session(cfg) as api:
+            routes = _read(api, ("ip", "route"), ROUTE_FIELDS)
+            secrets = _read(api, ("ppp", "secret"), SECRET_FIELDS)
+            active = _read(api, ("ppp", "active"), ACTIVE_FIELDS)
+            try:  # traffic counters are optional: a permission problem here must not break the IP view
+                interfaces = [
+                    {k: row.get(k) for k in INTERFACE_FIELDS}
+                    for row in _read(api, ("interface",), INTERFACE_FIELDS)
+                    if str(row.get("type") or "") == "pppoe-in"
+                ]
+            except TrapError as exc:
+                log.warning("Could not read /interface (traffic counters disabled): %s", exc)
+                interfaces = None
     except RouterError:
         raise
     except Exception as exc:  # translate every library/socket failure
         raise _translate(exc, cfg) from None
-    finally:
-        _close(api)
 
     return {
         "routes": routes,
@@ -215,35 +287,36 @@ def fetch_user_traffic(cfg: RouterConfig, iface: str) -> dict[str, Any] | None:
     client (the user's UPLOAD) and `tx` is what it sends to the client (DOWNLOAD).
     Returns None when the interface no longer exists (user went offline).
     """
-    api = None
     try:
-        api = _connect(cfg)
-        rows = [dict(r) for r in api.path("interface").select(*INTERFACE_FIELDS).where(Key("name") == iface)]
-        if not rows:
-            return None
-        row = rows[0]
-        rate = {}
-        try:
-            reply = list(api.rawCmd("/interface/monitor-traffic", f"=interface={iface}", "=once="))
-            rate = dict(reply[0]) if reply else {}
-        except TrapError:
-            rate = {}
-        return {
-            "interface": iface,
-            "running": str(row.get("running")).lower() in ("true", "yes"),
-            "download_bytes": _num(row.get("tx-byte")),
-            "upload_bytes": _num(row.get("rx-byte")),
-            "download_bps": _num(rate.get("tx-bits-per-second")),
-            "upload_bps": _num(rate.get("rx-bits-per-second")),
-            "rate_available": bool(rate),
-            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        }
+        with session(cfg) as api:
+            return _user_traffic(api, iface)
     except RouterError:
         raise
     except Exception as exc:
         raise _translate(exc, cfg) from None
-    finally:
-        _close(api)
+
+
+def _user_traffic(api, iface: str) -> dict[str, Any] | None:
+    rows = [dict(r) for r in api.path("interface").select(*INTERFACE_FIELDS).where(Key("name") == iface)]
+    if not rows:
+        return None
+    row = rows[0]
+    rate = {}
+    try:
+        reply = list(api.rawCmd("/interface/monitor-traffic", f"=interface={iface}", "=once="))
+        rate = dict(reply[0]) if reply else {}
+    except TrapError:
+        rate = {}
+    return {
+        "interface": iface,
+        "running": str(row.get("running")).lower() in ("true", "yes"),
+        "download_bytes": _num(row.get("tx-byte")),
+        "upload_bytes": _num(row.get("rx-byte")),
+        "download_bps": _num(rate.get("tx-bits-per-second")),
+        "upload_bps": _num(rate.get("rx-bits-per-second")),
+        "rate_available": bool(rate),
+        "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 if __name__ == "__main__":

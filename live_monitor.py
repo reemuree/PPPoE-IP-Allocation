@@ -7,7 +7,7 @@ import tempfile
 import weakref
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from functools import lru_cache
 from http.client import HTTPException
@@ -19,6 +19,7 @@ import maxminddb
 from maxminddb.errors import InvalidDatabaseError
 
 import router_client as router
+import service_label
 
 
 def pair(value):
@@ -196,6 +197,174 @@ def asn_name(ip, index):
     return ""
 
 
+MAX_PAIRS = 20000          # client/destination pairs kept in the running totals
+KEEP_PAIRS = 15000         # pairs kept after pruning the smallest ones
+MAX_TIMELINE = 8640        # samples kept for the usage graph (24 h at 10 s)
+HOURLY_DAYS = 7            # hourly usage buckets kept for the busiest-hour calculation
+
+
+class UsageStats:
+    """Running totals for destination traffic, built from every sample taken.
+
+    Only bytes seen between two consecutive samples are counted, so time when no one
+    is watching the page (no samples) is not included. Everything lives in memory and
+    is cleared by reset() or an application restart.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.version = getattr(self, "version", 0) + 1
+        self.cache = None
+        self.since = datetime.now(timezone.utc)
+        self.pairs = {}                       # (name, ip, dest) -> [up, down, asn]
+        self.timeline = deque(maxlen=MAX_TIMELINE)   # (epoch, up_bps, down_bps)
+        self.hourly = {}                      # epoch hour -> [up, down]
+        self.peak = None
+        self.samples = 0
+        self.measured_seconds = 0.0
+        self.up = 0
+        self.down = 0
+
+    def add(self, paths, asns, elapsed, now=None):
+        self.version += 1
+        now = time.time() if now is None else now
+        sample_up = sample_down = 0
+        for key, (up, down) in paths.items():
+            entry = self.pairs.get(key)
+            if entry is None:
+                entry = self.pairs[key] = [0, 0, asns.get(key, "")]
+            entry[0] += up
+            entry[1] += down
+            if asns.get(key):
+                entry[2] = asns[key]
+            sample_up += up
+            sample_down += down
+        self.up += sample_up
+        self.down += sample_down
+        self.samples += 1
+        self.measured_seconds += elapsed
+        up_bps = round(sample_up * 8 / elapsed)
+        down_bps = round(sample_down * 8 / elapsed)
+        self.timeline.append((now, up_bps, down_bps))
+        if self.peak is None or up_bps + down_bps > self.peak["bps"]:
+            self.peak = {"bps": up_bps + down_bps, "up_bps": up_bps, "down_bps": down_bps,
+                         "at": datetime.fromtimestamp(now, timezone.utc).isoformat()}
+        hour = int(now // 3600) * 3600
+        bucket = self.hourly.setdefault(hour, [0, 0])
+        bucket[0] += sample_up
+        bucket[1] += sample_down
+        for old in [h for h in self.hourly if h < hour - HOURLY_DAYS * 86400]:
+            del self.hourly[old]
+        if len(self.pairs) > MAX_PAIRS:
+            keep = sorted(self.pairs.items(), key=lambda item: item[1][0] + item[1][1], reverse=True)
+            self.pairs = dict(keep[:KEEP_PAIRS])
+
+    def snapshot(self, query="", service_fn=None):
+        """JSON-ready summary. The query only narrows the breakdown lists, not the totals."""
+        if self.cache and self.cache[0] == (self.version, query):
+            return self.cache[1]
+        result = self._snapshot(query, service_fn)
+        self.cache = ((self.version, query), result)
+        return result
+
+    def _snapshot(self, query, service_fn=None):
+        total = self.up + self.down
+        busiest = max(self.hourly.items(), key=lambda item: sum(item[1]), default=None)
+        points = list(self.timeline)
+        if len(points) > 180:  # keep the graph light: max-merge into 180 buckets
+            size = -(-len(points) // 180)
+            points = [max(points[i:i + size], key=lambda p: p[1] + p[2])
+                      for i in range(0, len(points), size)]
+        summary = {
+            "since": self.since.isoformat(),
+            "samples": self.samples,
+            "measured_seconds": round(self.measured_seconds),
+            "up": self.up, "down": self.down, "total": total,
+            "avg_bps": round(total * 8 / self.measured_seconds) if self.measured_seconds else 0,
+            "peak": self.peak,
+            "busiest_hour": None if busiest is None else {
+                "at": datetime.fromtimestamp(busiest[0], timezone.utc).isoformat(),
+                "up": busiest[1][0], "down": busiest[1][1], "total": sum(busiest[1]),
+            },
+            "pair_count": len(self.pairs),
+        }
+        hourly = [{"at": datetime.fromtimestamp(hour, timezone.utc).isoformat(),
+                   "up": value[0], "down": value[1]} for hour, value in sorted(self.hourly.items())]
+        timeline = [{"at": datetime.fromtimestamp(t, timezone.utc).isoformat(), "up_bps": u, "down_bps": d}
+                    for t, u, d in points]
+        return {"summary": summary, "hourly": hourly, "timeline": timeline,
+                **self.breakdowns(query, service_fn)}
+
+    def breakdowns(self, query, service_fn=None):
+        query = query.strip().casefold()
+        users, destinations, asns, services = {}, {}, {}, {}
+        labels = {}
+
+        def label_for(dest, asn):
+            if dest not in labels:
+                labels[dest] = (service_fn(dest, asn) if service_fn
+                                else service_label.classify(asn=asn, ip=dest))
+            return labels[dest]
+
+        def group(table, key, label, extra, name, ip, dest, up, down):
+            item = table.setdefault(key, {"label": label, **extra, "up": 0, "down": 0, "links": {}})
+            item["up"] += up
+            item["down"] += down
+            link = item["links"].setdefault((name, ip, dest), [0, 0])
+            link[0] += up
+            link[1] += down
+
+        for (name, ip, dest), (up, down, asn) in self.pairs.items():
+            label = label_for(dest, asn)
+            if query and not any(query in str(v).casefold() for v in
+                                 (name, ip, dest, asn, label["service"],
+                                  label.get("hostname", ""))):
+                continue
+            group(users, name, name, {"ip": ip}, name, ip, dest, up, down)
+            group(destinations, dest, dest,
+                  {"asn": asn, "service": label["service"],
+                   "confidence": label["confidence"],
+                   "hostname": label.get("hostname", "")},
+                  name, ip, dest, up, down)
+            group(asns, asn or "Unknown", asn or "Unknown", {}, name, ip, dest, up, down)
+            group(services, label["service"], label["service"],
+                  {"category": label["category"], "confidence": label["confidence"]},
+                  name, ip, dest, up, down)
+
+        def finish(table, limit, link_limit, link_label):
+            ranked = sorted(table.values(), key=lambda item: item["up"] + item["down"], reverse=True)
+            out = []
+            for item in ranked[:limit]:
+                links = sorted(item.pop("links").items(), key=lambda kv: sum(kv[1]), reverse=True)
+                item["total"] = item["up"] + item["down"]
+                item["link_count"] = len(links)
+                item["links"] = [link_label(key, value) for key, value in links[:link_limit]]
+                out.append(item)
+            return out, len(ranked)
+
+        by_user, user_total = finish(users, 300, 20, lambda k, v: {
+            "destination": k[2], "asn": self.pairs[k][2],
+            "service": label_for(k[2], self.pairs[k][2])["service"],
+            "confidence": label_for(k[2], self.pairs[k][2])["confidence"],
+            "hostname": label_for(k[2], self.pairs[k][2]).get("hostname", ""),
+            "up": v[0], "down": v[1], "total": v[0] + v[1]})
+        by_dest, dest_total = finish(destinations, 200, 20, lambda k, v: {
+            "name": k[0], "ip": k[1], "up": v[0], "down": v[1], "total": v[0] + v[1]})
+        by_asn, asn_total = finish(asns, 100, 20, lambda k, v: {
+            "name": k[0], "ip": k[1], "destination": k[2],
+            "service": label_for(k[2], self.pairs[k][2])["service"],
+            "up": v[0], "down": v[1], "total": v[0] + v[1]})
+        by_service, service_total = finish(services, 100, 20, lambda k, v: {
+            "name": k[0], "ip": k[1], "destination": k[2], "asn": self.pairs[k][2],
+            "up": v[0], "down": v[1], "total": v[0] + v[1]})
+        return {"by_user": by_user, "by_destination": by_dest, "by_asn": by_asn,
+                "by_service": by_service,
+                "counts": {"users": user_total, "destinations": dest_total,
+                           "asns": asn_total, "services": service_total}}
+
+
 class LiveMonitor:
     def __init__(self, destinations=False):
         self.destinations = destinations
@@ -207,6 +376,12 @@ class LiveMonitor:
         self.previous = {}
         self.output = {}
         self.error = None
+        self.usage = UsageStats()
+        self.rdns = service_label.ReverseDNSCache() if destinations else None
+        # Latest conntrack observation (read-only, replaced atomically each sample). The Routing
+        # Manager reuses it instead of polling the router a second time.
+        self.observation = None
+        self.observation_seq = 0
 
     def read(self, cfg):
         with self.lock:
@@ -225,10 +400,14 @@ class LiveMonitor:
             return self.output
 
     def collect(self, cfg):
-        api = None
         warnings = []
         try:
-            api = router._connect(cfg)
+            return self._collect(cfg, warnings)
+        except Exception as exc:
+            raise router._translate(exc, cfg) from None
+
+    def _collect(self, cfg, warnings):
+        with router.session(cfg) as api:
             active = router._read(api, ("ppp", "active"),
                                   router.ACTIVE_FIELDS + (".id", "session-id"))
             active = [row for row in active if row.get("service") == "pppoe"]
@@ -241,11 +420,6 @@ class LiveMonitor:
                 secrets = self.optional(api, ("ppp", "secret"), ("name", "profile"), warnings)
                 interfaces = self.optional(api, ("interface",), router.INTERFACE_FIELDS + (".id",), warnings)
                 queues = self.optional(api, ("queue", "simple"), ("name", "target", "rate", "bytes", "disabled", ".id"), warnings)
-        except Exception as exc:
-            raise router._translate(exc, cfg) from None
-        finally:
-            router._close(api)
-
         now = time.monotonic()
         elapsed = None if self.previous_at is None else now - self.previous_at
         # A return after a long pause starts a fresh baseline.
@@ -322,12 +496,14 @@ class LiveMonitor:
             if ip is not None:
                 owners[ip].append(row)
         paths = defaultdict(lambda: [0, 0])
+        observed = defaultdict(set)   # destination int -> {subscriber source ints}
         fasttrack = False
         for flow in flows:
             source = address(flow.get("src-address"))
             dest = address(flow.get("dst-address"))
             if len(owners.get(source, ())) != 1 or dest is None or source == dest:
                 continue
+            observed[int(dest)].add(int(source))
             session = owners[source][0]
             key = (session.get(".id"), session.get("session-id"), flow.get(".id"),
                    flow.get("protocol"), flow.get("src-address"), flow.get("dst-address"))
@@ -344,13 +520,44 @@ class LiveMonitor:
 
         if fasttrack:
             warnings.append("FastTracked traffic may be undercounted.")
+        self.observation_seq += 1
+        self.observation = {
+            "seq": self.observation_seq, "monotonic": time.monotonic(),
+            "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "subscribers": {int(ip): rows[0].get("name") for ip, rows in owners.items() if len(rows) == 1},
+            "dests": dict(observed),
+        }
         index = self.read_asn(warnings)
-        return [{"name": name, "ip": source, "destination": str(ipaddress.IPv4Address(dest)),
-                 "asn": asn_name(dest, index), "up": up, "down": down,
-                 "bps": round((up + down) * 8 / elapsed)}
-                for (name, source, dest), (up, down) in sorted(
-                    paths.items(), key=lambda item: sum(item[1]), reverse=True)]
+        rows, totals, asns = [], {}, {}
+        for (name, source, dest), (up, down) in sorted(
+                paths.items(), key=lambda item: sum(item[1]), reverse=True):
+            destination = str(ipaddress.IPv4Address(dest))
+            asn = asn_name(dest, index)
+            label = self.rdns.label(destination, asn)
+            rows.append({"name": name, "ip": source, "destination": destination, "asn": asn,
+                         "service": label["service"], "category": label["category"],
+                         "confidence": label["confidence"], "hostname": label["hostname"],
+                         "up": up, "down": down, "bps": round((up + down) * 8 / elapsed)})
+            totals[(name, source, destination)] = (up, down)
+            asns[(name, source, destination)] = asn
+        if elapsed is not None:
+            self.usage.add(totals, asns, elapsed)
+        return rows
 
+    def asn_resolver(self):
+        """Callable ip_int -> "AS123 Name" text, or None when no ASN database is usable."""
+        index = self.read_asn([])
+        if index is None or (isinstance(index, list) and not index):
+            return None
+        return lambda ip: asn_name(ip, index)
+
+    def usage_snapshot(self, query=""):
+        with self.lock:
+            return self.usage.snapshot(query, service_fn=self.rdns.label)
+
+    def reset_usage(self):
+        with self.lock:
+            self.usage.reset()
 
     def read_asn(self, warnings):
         mmdb = os.environ.get("ASN_MMDB", "").strip()

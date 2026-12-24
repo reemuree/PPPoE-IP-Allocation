@@ -63,3 +63,45 @@ log collector checks about every 12 seconds. The page also refreshes about every
 the RouterOS message. Router log entries that have already rolled out of the logging
 buffer cannot be retrieved. The existing **Most Disconnected** and per-user history
 views continue to use the saved event database.
+
+## Destination Traffic: totals, peak time and who-uses-what
+
+The Destination Traffic page keeps running totals in memory while it is being sampled
+(every 10 seconds, shared by every signed-in browser):
+
+- **Total bandwidth used**: download, upload and combined bytes since counting started.
+- **Highest usage moment**: the sample with the highest combined rate, with its time.
+- **Busiest hour**: the hour with the most bytes (kept for the last 7 days), shown as a bar chart.
+- **Who is using what**: group by user, by destination IP, or by service (ASN). Open a row to see the
+  other side of every connection with its share of the bandwidth. The search box narrows these lists
+  (the cards and graphs always show everything).
+
+Notes: totals come from connection-tracking counters, so FastTracked traffic and very short
+connections can be undercounted. Time when nobody is polling is not counted. Totals reset on
+restart or with **Reset totals** (`POST /api/pppoe/live/destinations/reset`, CSRF-protected,
+does not touch the router). Memory is bounded: 20,000 client/destination pairs, 24 hours of
+10-second samples for the graph, 7 days of hourly buckets.
+
+
+### Routing Manager and the collector
+When the Routing Manager is in Auto Sync mode (and `ENABLE_ROUTER_WRITES=1`) a background thread calls the same Destination Traffic collector every sync interval (default 30 s), even with no browser open. This also keeps the usage totals counting. The collector's 10 s gate and lock mean an open page and the sync thread never poll twice. In Preview mode the collector still runs only on demand.
+
+
+## Destination Traffic: probable service labels (zero-change)
+
+Alongside the ASN, each destination now shows a **probable service** —
+YouTube, Facebook, WhatsApp, Netflix, TikTok, BDIX/local server, a CDN, and
+so on. Nothing changes on the router or in user DNS settings: the label is
+derived inside the app from the ASN organization (local MMDB) plus an
+optional reverse-DNS (PTR) hostname hint, looked up in the background and
+cached for hours so samples are never delayed. Set `SERVICE_RDNS=0` in
+`.env` to label from ASN only and make no reverse-DNS lookups at all.
+
+A label is probable, not proof of the exact site: a Google IP may be
+YouTube, Gmail or Drive, and a Cloudflare IP may be any site behind that
+CDN. Every label therefore carries a confidence level — **high** when a
+specific hostname matched (e.g. `*.googlevideo.com` → YouTube), **medium**
+for a well-known ASN (e.g. AS32934 → Meta), **low** for shared CDN/hosting
+ASNs. Private/BDIX destination IPs are labelled "Local / BDIX server".
+The Destination Traffic page groups by service, shows the top services with
+their share, and search matches service names (try `youtube`).

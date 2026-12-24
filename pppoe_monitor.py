@@ -78,6 +78,26 @@ class PPPoEMonitor:
         finally:
             conn.close()
 
+    def prune_events(self, retention_days: int) -> int:
+        """Delete connection events older than the retention window.
+
+        Without this the pppoe_events table grows forever (every connect /
+        disconnect of every user). Freed pages are reused by SQLite, so the
+        database file size stays bounded. Returns rows deleted.
+        """
+        if retention_days <= 0:
+            return 0
+        conn = sqlite3.connect(self.db_path)
+        try:
+            with conn:
+                cur = conn.execute(
+                    "DELETE FROM pppoe_events "
+                    "WHERE created_at < datetime('now', ?)",
+                    (f"-{int(retention_days)} days",))
+            return cur.rowcount or 0
+        finally:
+            conn.close()
+
     def _get_last_log_id(self) -> str | None:
         """Get the last processed log ID to avoid reprocessing."""
         conn = sqlite3.connect(self.db_path)
@@ -175,26 +195,14 @@ class PPPoEMonitor:
 
         Returns statistics about the collection.
         """
-        api = None
         try:
-            api = router_client._connect(cfg)
-
-            # Fetch logs - only get recent ones
-            # We'll filter by topics on the router side if possible
-            logs = []
-            try:
+            # Shared persistent connection: polling logs every ~12 s must not
+            # produce a login/logout pair in the router log each time.
+            with router_client.session(cfg) as api:
                 log_entries = api.path("log").select(
                     ".id", "time", "topics", "message"
                 )
                 logs = [dict(entry) for entry in log_entries]
-            except Exception as exc:
-                log.error("Failed to read logs: %s", exc)
-                return {
-                    "ok": False,
-                    "error": str(exc),
-                    "new_events": 0,
-                    "processed_logs": 0,
-                }
         except RouterError as exc:
             log.error("Router connection failed: %s", exc)
             return {
@@ -211,9 +219,6 @@ class PPPoEMonitor:
                 "new_events": 0,
                 "processed_logs": 0,
             }
-        finally:
-            router_client._close(api)
-
         # RouterOS log IDs are opaque and may be reused after reboot.
         # Match the last observed entry by ID, router time, topics and message.
         def fingerprint(entry):

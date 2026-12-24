@@ -231,3 +231,7 @@ Inventory accepts `q`, `status`, `network`, `sort`, `dir`, `page`, `page_size`. 
 | Dashboard asks to select networks | Open **Networks**, tick the ranges, **Save and apply** |
 | “above the limit” on save | Choose smaller networks or raise the address limit on the Networks page |
 | Cannot log in | Run `python app.py create-admin` |
+
+
+## Routing Manager
+See [ROUTING_MANAGER.md](ROUTING_MANAGER.md) (setup + WinBox guide), [UPGRADE_BN.md](UPGRADE_BN.md) (Docker/CasaOS upgrade) and [DESIGN_EVALUATION.md](DESIGN_EVALUATION.md). Router writes are off unless `ENABLE_ROUTER_WRITES=1`.

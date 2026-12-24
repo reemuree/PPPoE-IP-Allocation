@@ -9,30 +9,67 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
   <script src="{{ url_for('static', filename='js/vendor/chart.umd.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/routing.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/looking-glass.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/ip-explorer.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/olt.js') }}" defer></script>
 </head>
 <body>
+<svg width="0" height="0" class="sr-only" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.5 5H15a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h6.5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-user-check" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><path d="m16 11 2 2 4-4"/></symbol>
+    <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+    <symbol id="i-network" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+    <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18Z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+    <symbol id="i-sigma" viewBox="0 0 24 24"><path d="M18 5H6l7 7-7 7h12"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0"/><path d="m12 14 4-5"/></symbol>
+  </defs>
+</svg>
 <div class="app">
 
   <aside class="sidebar" id="sidebar" aria-label="Main navigation">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">IP</span>
+      <span class="brand-mark" aria-hidden="true"><svg class="ico"><use href="#i-activity"/></svg></span>
       <div>
         <div class="brand-name">PPPoE IP Manager</div>
-        <div class="brand-sub">MikroTik allocation</div>
+        <div class="brand-sub">Padma Online · MikroTik NetOps</div>
       </div>
     </div>
     <nav class="nav" id="nav">
-      <button class="nav-item" data-view="dashboard" type="button"><span class="nav-ico" aria-hidden="true">◧</span>Dashboard</button>
-      <button class="nav-item" data-view="all" type="button"><span class="nav-ico" aria-hidden="true">☰</span>IP inventory</button>
-      <button class="nav-item" data-view="assigned" type="button"><span class="nav-ico" aria-hidden="true">●</span>Assigned IPs</button>
-      <button class="nav-item" data-view="free" type="button"><span class="nav-ico" aria-hidden="true">○</span>Free IPs</button>
-      <button class="nav-item" data-view="reports" type="button"><span class="nav-ico" aria-hidden="true">⚑</span>Reports</button>
-      <button class="nav-item" data-view="networks" type="button"><span class="nav-ico" aria-hidden="true">⌘</span>Networks</button>
-      <button class="nav-item" data-view="live-sessions" type="button">Active PPPoE &amp; Queues</button>
-      <button class="nav-item" data-view="live-destinations" type="button">Destination Traffic</button>
-      <button class="nav-item" data-view="pppoe-monitor" type="button"><span class="nav-ico" aria-hidden="true">↻</span>Connection Monitoring</button>
-      <button class="nav-item" data-view="pppoe-events" type="button"><span class="nav-ico" aria-hidden="true">◷</span>Recent Events</button>
-      <button class="nav-item" data-view="pppoe-disconnected" type="button"><span class="nav-ico" aria-hidden="true">⊗</span>Most Disconnected</button>
+      <div class="nav-label">Overview</div>
+      <button class="nav-item" data-view="dashboard" type="button"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg>Dashboard</button>
+      <div class="nav-label">IP management</div>
+      <button class="nav-item" data-view="all" type="button"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>IP inventory</button>
+      <button class="nav-item" data-view="assigned" type="button"><svg class="ico" aria-hidden="true"><use href="#i-user-check"/></svg>Assigned IPs</button>
+      <button class="nav-item" data-view="free" type="button"><svg class="ico" aria-hidden="true"><use href="#i-circle"/></svg>Free IPs</button>
+      <button class="nav-item" data-view="reports" type="button"><svg class="ico" aria-hidden="true"><use href="#i-flag"/></svg>Reports</button>
+      <button class="nav-item" data-view="networks" type="button"><svg class="ico" aria-hidden="true"><use href="#i-network"/></svg>Networks</button>
+      <button class="nav-item" data-view="ip-explorer" type="button"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg>IP Explorer<span class="nav-badge">All</span></button>
+      <button class="nav-item" data-view="olt" type="button"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>OLT Monitoring<span class="nav-badge">SNMP</span></button>
+      <div class="nav-label">Live traffic</div>
+      <button class="nav-item" data-view="live-sessions" type="button"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg>Active PPPoE &amp; Queues</button>
+      <button class="nav-item" data-view="live-destinations" type="button"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg>Destination Traffic<span class="nav-badge">Service</span></button>
+      <div class="nav-label">Routing</div>
+      <button class="nav-item" data-view="routing" type="button"><svg class="ico" aria-hidden="true"><use href="#i-route"/></svg>Routing Manager</button>
+      <button class="nav-item" data-view="routing-mangle" type="button"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg>Mangle Rules</button>
+      <button class="nav-item" data-view="looking-glass" type="button"><svg class="ico" aria-hidden="true"><use href="#i-route"/></svg>Looking Glass<span class="nav-badge">Trace</span></button>
+      <div class="nav-label">Connection history</div>
+      <button class="nav-item" data-view="pppoe-monitor" type="button"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg>Connection Monitoring</button>
+      <button class="nav-item" data-view="pppoe-events" type="button"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>Recent Events</button>
+      <button class="nav-item" data-view="pppoe-disconnected" type="button"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>Most Disconnected</button>
     </nav>
     <div class="sidebar-foot">
       <div class="user"><span class="avatar" aria-hidden="true">{{ user[:1]|upper }}</span><span class="user-name">{{ user }}</span></div>
@@ -47,7 +84,10 @@
   <div class="main">
     <header class="topbar">
       <button class="icon-btn menu-btn" id="menuBtn" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">☰</button>
-      <h1 class="page-title" id="pageTitle">Dashboard</h1>
+      <div class="page-head">
+        <h1 class="page-title" id="pageTitle">Dashboard</h1>
+        <p class="page-sub" id="pageSub"></p>
+      </div>
       <div class="topbar-right">
         <div class="conn" id="connPill" role="status" aria-live="polite">
           <span class="dot dot-idle" id="connDot"></span>
@@ -62,7 +102,7 @@
         <button class="btn btn-primary btn-sm" id="refreshBtn" type="button">
           <span class="spinner" id="refreshSpin" hidden></span><span id="refreshLabel">Refresh</span>
         </button>
-        <button class="btn btn-sm" id="themeBtn" type="button" aria-label="Toggle light/dark theme" title="Toggle light/dark theme">Theme</button>
+        <button class="btn btn-sm" id="themeBtn" type="button" aria-label="Toggle light/dark theme" title="Toggle light/dark theme"><svg class="ico" aria-hidden="true"><use href="#i-contrast"/></svg><span>Theme</span></button>
       </div>
     </header>
 
@@ -107,6 +147,98 @@
       </section>
 
       <!-- ===================== IP table (inventory / assigned / free) ===================== -->
+      <section class="view" id="view-ip-explorer" hidden>
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="hero-kicker">Every IP · every service · one search</div>
+            <h2>IP Explorer</h2>
+            <p>Search any IP to see everywhere it is used on the MikroTik: PPP user (fixed + online), DHCP lease, interface address, pool, ARP, routes, NAT / mangle / filter, address-lists, queues, DNS static and hotspot. Search a subnet (10.10.0.0/24) to see used vs free, or a username / MAC / hostname to find their IPs.</p>
+            <div class="hero-legend"><span id="ipx-note">Loading…</span></div>
+          </div>
+          <div class="hero-side">
+            <div class="hero-side-title">At a glance</div>
+            <div id="ipx-glance"><p class="hero-empty">Loading…</p></div>
+          </div>
+        </div>
+
+        <article class="card">
+          <div class="lg-form">
+            <label class="lg-field lg-grow">Search IP, subnet, username, MAC or hostname
+              <input type="search" id="ipx-search" placeholder="10.10.0.55 · 10.10.0.0/24 · rahim_01 · AA:BB:CC:…" autocomplete="off">
+            </label>
+            <button class="btn btn-primary" id="ipx-search-btn" type="button">Search</button>
+            <button class="btn" id="ipx-refresh" type="button">Refresh from router</button>
+          </div>
+          <div class="ipx-chips" id="ipx-chips" role="group" aria-label="Filter by service"></div>
+          <p class="muted small" id="ipx-status" role="status"></p>
+          <div id="ipx-result"></div>
+        </article>
+
+        <article class="card">
+          <header class="card-head"><h2 id="ipx-browse-title">All IPs in use</h2>
+            <span class="muted small" id="ipx-browse-note"></span></header>
+          <div id="ipx-browse"></div>
+          <footer class="pager">
+            <span class="muted small" id="ipx-page-info"></span>
+            <div class="pager-btns">
+              <button class="btn btn-sm" id="ipx-prev" type="button">Prev</button>
+              <span class="small" id="ipx-page-num"></span>
+              <button class="btn btn-sm" id="ipx-next" type="button">Next</button>
+            </div>
+          </footer>
+        </article>
+        <p class="note"><strong>Conflict badge</strong> means the same IP is claimed by more than one owner (for example a PPP fixed IP that also has a DHCP lease, or two PPP users with the same remote-address). Disabled rules are shown greyed. A menu your API user cannot read is listed as unavailable instead of hiding the rest.</p>
+      </section>
+
+      <!-- ===================== PPPoE Connection Monitoring ===================== -->
+
+      <section class="view" id="view-olt" hidden>
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="hero-kicker">SNMP read-only · cached · low load</div>
+            <h2>OLT Monitoring</h2>
+            <p>V-SOL EPON OLT theke SNMP diye ONU status, ONU RX/TX, OLT RX, distance, PON module TX, uplink, CPU/RAM/temperature. Poll hoy koyek minute por por bulk walk-e, page khulle OLT-te kono chap pore na — sob cache theke ashe.</p>
+          </div>
+        </div>
+
+        <div id="olt-cards" class="olt-cards"></div>
+        <div id="olt-detail"></div>
+
+        <article class="card">
+          <header class="card-head"><h2>ONU details</h2></header>
+          <div class="lg-form">
+            <label class="lg-field lg-grow">Search MAC / description / PON-ONU (1/12)
+              <input type="search" id="olt-search" placeholder="aa:bb:cc:… · customer name · 1/12" autocomplete="off">
+            </label>
+            <label class="lg-field">Status
+              <select id="olt-status">
+                <option value="">All</option>
+                <option value="online">Online</option>
+                <option value="offline">Offline</option>
+                <option value="low">Low RX</option>
+              </select>
+            </label>
+          </div>
+          <div id="olt-onus"></div>
+        </article>
+
+        <article class="card">
+          <header class="card-head"><h2>Add OLT</h2></header>
+          <div class="lg-form">
+            <label class="lg-field">Name
+              <input type="text" id="olt-name" placeholder="Office OLT" autocomplete="off">
+            </label>
+            <label class="lg-field">OLT IP / host
+              <input type="text" id="olt-host" placeholder="192.168.1.10" autocomplete="off">
+            </label>
+            <label class="lg-field">SNMP community (Read-Only)
+              <input type="text" id="olt-community" placeholder="public" autocomplete="off">
+            </label>
+            <button class="btn btn-primary" id="olt-add-btn" type="button">Add OLT</button>
+          </div>
+          <p class="note">OLT-te SNMP on thakte hobe ar Read-Only community lagbe. <strong>Security:</strong> default <code>private</code> Read-Write community delete kore dio, parle <code>public</code>-er bodle nijer community name use koro, ar OLT-r default password change koro. Ei app kokhono OLT-te kichu change kore na — sudhu pore.</p>
+        </article>
+      </section>
       <section class="view" id="view-ips" hidden>
         <p class="note" id="ipsFreeNote" hidden>
           <strong>About “Free”:</strong> free from known PPPoE assignments and monitored conflicts only. It is not guaranteed unused by every service on the network.
@@ -264,33 +396,217 @@
         </div>
       </section>
 
+      <!-- ===================== Destination Traffic ===================== -->
       <section class="view" id="view-live-destinations" hidden>
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="hero-kicker">Probable service · zero-change</div>
+            <h2>Who is using which service?</h2>
+            <p>Each destination IP is labelled from its ASN organization and reverse-DNS hostname — YouTube, Facebook, WhatsApp, Netflix, BDIX and more. No DNS change, no router change, no extra pressure on the MikroTik.</p>
+            <div class="hero-legend" aria-label="Confidence legend">
+              <span><i class="conf-dot conf-high"></i>High — hostname matched</span>
+              <span><i class="conf-dot conf-medium"></i>Medium — known ASN</span>
+              <span><i class="conf-dot conf-low"></i>Low — shared CDN / hosting</span>
+            </div>
+          </div>
+          <div class="hero-side">
+            <div class="hero-side-title">Top services</div>
+            <div class="top-services" id="dest-top-services">
+              <p class="hero-empty">Collecting samples… top services will appear here.</p>
+            </div>
+          </div>
+        </div>
         <div class="toolbar">
           <label class="search">
             <span class="sr-only">Search client, destination IP, or ASN</span>
-            <input type="search" id="live-destinations-search" placeholder="Search client, destination IP, or ASN" autocomplete="off">
+            <input type="search" id="live-destinations-search" placeholder="Search user, service (e.g. youtube), IP or ASN" autocomplete="off">
           </label>
           <button class="btn btn-sm" id="live-destinations-refresh" type="button">Refresh</button>
+          <button class="btn btn-sm btn-danger" id="live-destinations-reset" type="button" title="Clear the running totals and start counting again">Reset totals</button>
         </div>
         <p class="muted small" id="live-destinations-status" role="status"></p>
-        <h2>Top destination IPs</h2>
-        <div class="card table-card live-table">
-          <div class="table-scroll">
-            <table class="table">
-              <thead><tr><th>Destination IP</th><th>ASN / Organization</th><th>Upload</th><th>Download</th><th>Total rate</th></tr></thead>
-              <tbody id="live-top-body"></tbody>
-            </table>
+
+        <div class="kpis">
+          <article class="card kpi k-total">
+            <div class="kpi-label"><svg class="ico" aria-hidden="true"><use href="#i-sigma"/></svg>Total bandwidth used</div>
+            <div class="kpi-value" id="kpi-total">—</div>
+            <div class="kpi-split">
+              <span><i class="swatch down"></i>Download <b id="kpi-down">—</b></span>
+              <span><i class="swatch up"></i>Upload <b id="kpi-up">—</b></span>
+            </div>
+            <div class="kpi-sub" id="kpi-total-sub"></div>
+          </article>
+          <article class="card kpi k-peak">
+            <div class="kpi-label"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg>Highest usage moment</div>
+            <div class="kpi-value" id="kpi-peak">—</div>
+            <div class="kpi-sub" id="kpi-peak-time"></div>
+            <div class="kpi-sub" id="kpi-peak-sub"></div>
+          </article>
+          <article class="card kpi k-hour">
+            <div class="kpi-label"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg>Busiest hour</div>
+            <div class="kpi-value" id="kpi-hour">—</div>
+            <div class="kpi-sub" id="kpi-hour-time"></div>
+            <div class="kpi-sub" id="kpi-hour-sub"></div>
+          </article>
+          <article class="card kpi k-rate">
+            <div class="kpi-label"><svg class="ico" aria-hidden="true"><use href="#i-gauge"/></svg>Right now</div>
+            <div class="kpi-value" id="kpi-rate">—</div>
+            <div class="kpi-sub" id="kpi-rate-sub"></div>
+            <div class="kpi-sub" id="kpi-avg"></div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card chart-card">
+            <header class="card-head"><h2>Bandwidth over time</h2><span class="muted small">Each point is one 10 s sample · the large dot marks the peak</span></header>
+            <div class="chart-wrap"><canvas id="dest-timeline-chart" aria-label="Destination bandwidth over time" role="img"></canvas>
+              <div class="chart-empty" id="dest-timeline-empty">Collecting samples… keep this page open to build the graph.</div></div>
+          </article>
+          <article class="card chart-card">
+            <header class="card-head"><h2>Usage by hour</h2><span class="muted small">Bytes per hour · the busiest hour is highlighted</span></header>
+            <div class="chart-wrap"><canvas id="dest-hourly-chart" aria-label="Destination usage by hour" role="img"></canvas>
+              <div class="chart-empty" id="dest-hourly-empty">Hourly totals appear after the first samples.</div></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <header class="card-head who-head">
+            <div>
+              <h2>Who is using what</h2>
+              <p class="muted small" id="dest-who-note">Click a row to see the other side of each connection.</p>
+            </div>
+            <div class="seg" role="group" aria-label="Group traffic by">
+              <button type="button" data-dest-tab="service" aria-pressed="true">By service</button>
+              <button type="button" data-dest-tab="user" aria-pressed="false">By user</button>
+              <button type="button" data-dest-tab="destination" aria-pressed="false">By destination IP</button>
+              <button type="button" data-dest-tab="asn" aria-pressed="false">By ASN</button>
+              <button type="button" data-dest-tab="live" aria-pressed="false">Right now</button>
+            </div>
+          </header>
+          <div class="who-list" id="dest-who-list"></div>
+          <div class="live-pane" id="dest-live" hidden>
+            <h3>Top destinations in the latest sample</h3>
+            <div class="table-scroll">
+              <table class="table compact">
+                <thead><tr><th>Probable service</th><th>Destination IP</th><th>ASN / Organization</th><th class="num">Upload</th><th class="num">Download</th><th class="num">Rate</th></tr></thead>
+                <tbody id="live-top-body"></tbody>
+              </table>
+            </div>
+            <h3>Latest sample by user</h3>
+            <div class="table-scroll">
+              <table class="table compact">
+                <thead><tr><th>Username</th><th>Client IP</th><th>Probable service</th><th>Destination IP</th><th>ASN / Organization</th><th class="num">Upload</th><th class="num">Download</th><th class="num">Rate</th></tr></thead>
+                <tbody id="live-destinations-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </article>
+
+        <p class="note"><strong>About the service label:</strong> it is a probable service, not proof of the exact site. A Google IP may be YouTube, Gmail or Drive, and a Cloudflare IP may be any site behind that CDN — that is why every label shows a confidence level. Exact domains would need DNS logging, which this zero-change view deliberately avoids.<br>Totals are estimated from the router's connection-tracking counters, sampled every 10 seconds while this page (or any signed-in browser) is polling. Time with no samples is not counted, short-lived connections and FastTracked traffic can be undercounted, and the totals are held in memory until you press Reset totals or restart the app.</p>
+      </section>
+
+
+      <!-- ===================== Looking Glass ===================== -->
+      <section class="view" id="view-looking-glass" hidden>
+        <div class="hero">
+          <div class="hero-copy">
+            <div class="hero-kicker">Traceroute from the MikroTik</div>
+            <h2>Which peer path does the data take?</h2>
+            <p>Trace runs on the router itself, so you see the real egress path: every hop with its ASN, and peer changes highlighted in the AS path. Search a user to trace their top destinations, or trace any domain/IP directly.</p>
+            <div class="hero-legend"><span id="lg-mode-note">Loading mode…</span></div>
+          </div>
+          <div class="hero-side">
+            <div class="hero-side-title">Auto trace</div>
+            <p class="hero-empty" id="lg-auto-note">—</p>
+            <button class="btn btn-sm" id="lg-auto-now" type="button">Run auto trace now</button>
           </div>
         </div>
-        <h2>Traffic by client</h2>
-        <div class="card table-card live-table">
-          <div class="table-scroll">
-            <table class="table">
-              <thead><tr><th>Username</th><th>Client IP</th><th>Destination IP</th><th>ASN / Organization</th><th>Upload</th><th>Download</th><th>Total rate</th></tr></thead>
-              <tbody id="live-destinations-body"></tbody>
-            </table>
+
+        <article class="card">
+          <header class="card-head"><h2>Trace a destination</h2><span class="muted small">On-demand · one trace at a time · usually 5–30 s</span></header>
+          <div class="lg-form">
+            <label class="lg-field lg-grow">Domain or IP
+              <input type="text" id="lg-target" placeholder="youtube.com or 8.8.8.8 or BDIX IP" autocomplete="off">
+            </label>
+            <label class="lg-field">Source (egress)
+              <select id="lg-source"><option value="">Main / default route</option></select>
+            </label>
+            <label class="lg-field">Protocol
+              <select id="lg-protocol"><option value="icmp">ICMP</option><option value="udp">UDP</option></select>
+            </label>
+            <button class="btn btn-primary" id="lg-trace-btn" type="button">Trace path</button>
           </div>
+          <div class="lg-form">
+            <label class="lg-field lg-grow">Or search a PPPoE user
+              <input type="search" id="lg-user" placeholder="Username — shows their top destinations" autocomplete="off">
+            </label>
+            <button class="btn" id="lg-user-btn" type="button">Find user destinations</button>
+          </div>
+          <div id="lg-user-results"></div>
+          <p class="muted small" id="lg-status" role="status"></p>
+          <div id="lg-result"></div>
+        </article>
+
+        <div class="grid-2">
+          <article class="card">
+            <header class="card-head"><h2>Trace history</h2><span class="muted small" id="lg-history-note"></span></header>
+            <div id="lg-history"><p class="muted small">No traces yet.</p></div>
+          </article>
+          <article class="card">
+            <header class="card-head"><h2>Options</h2><span class="muted small">Saved here, or set defaults in .env</span></header>
+            <div class="lg-options">
+              <label class="lg-field">Mode
+                <select id="lg-opt-mode">
+                  <option value="off">Off</option>
+                  <option value="on_demand">On-demand only (search / click)</option>
+                  <option value="on_demand_auto">On-demand + top destination auto trace</option>
+                </select>
+              </label>
+              <label class="lg-field">Auto trace every (minutes)
+                <input type="number" id="lg-opt-interval" min="5" max="1440" step="5">
+              </label>
+              <label class="lg-field">Top destinations per auto run
+                <input type="number" id="lg-opt-top" min="1" max="10">
+              </label>
+              <label class="lg-field">Extra fixed auto targets (comma separated)
+                <input type="text" id="lg-opt-targets" placeholder="youtube.com, facebook.com, 8.8.8.8">
+              </label>
+              <label class="lg-field">Keep trace history (days)
+                <input type="number" id="lg-opt-days" min="1" max="365">
+              </label>
+              <label class="lg-field">Max traces kept
+                <input type="number" id="lg-opt-max" min="10" max="5000" step="10">
+              </label>
+              <button class="btn btn-primary" id="lg-opt-save" type="button">Save options</button>
+              <p class="muted small">.env defaults: LOOKING_GLASS_MODE, LOOKING_GLASS_AUTO_INTERVAL_MINUTES, LOOKING_GLASS_AUTO_TOP, LOOKING_GLASS_AUTO_TARGETS, LOOKING_GLASS_HISTORY_DAYS. Options saved here win over .env.</p>
+            </div>
+            <header class="card-head"><h2>Storage</h2><span class="muted small">Bounded, so the disk cannot fill up</span></header>
+            <div id="lg-storage"><p class="muted small">Loading…</p></div>
+          </article>
         </div>
+        <p class="note"><strong>Reading the path:</strong> traceroute shows the forward path only — the return path can differ. Hidden hops (* * *) are MPLS tunnels or routers that do not answer ICMP. To see a user's real path when their traffic is policy-routed, pick the same egress (ISP2 / BDIX interface) as Source. The router API user needs the <code>test</code> policy for traceroute.</p>
+      </section>
+
+      <section class="view" id="view-routing" hidden>
+        <div id="routing-status" class="rt-status" role="status"></div>
+        <div class="toolbar">
+          <div class="seg" id="routing-tabs" role="tablist" aria-label="Routing Manager sections"></div>
+        </div>
+        <div id="routing-body"></div>
+      </section>
+
+      <section class="view" id="view-routing-mangle" hidden>
+        <div class="toolbar">
+          <button class="btn btn-sm" id="mangle-refresh" type="button">Reload from router</button>
+          <span class="muted small" id="mangle-status" role="status"></span>
+        </div>
+        <p class="note">Read-only view of <code>/ip firewall mangle</code>. This app never creates, edits or removes mangle, route, NAT or FastTrack rules.</p>
+        <article class="card table-card">
+          <div class="table-scroll"><table class="table compact" id="mangle-table">
+            <thead><tr><th>#</th><th>Chain</th><th>Action</th><th>Src address / list</th><th>Dst address / list</th><th>Marks</th><th>Passthrough</th><th>State</th><th>Packets</th><th>Bytes</th><th>Comment</th></tr></thead>
+            <tbody id="mangle-body"></tbody>
+          </table></div>
+        </article>
       </section>
 
       <section class="view" id="view-pppoe-monitor" hidden>
@@ -429,16 +745,16 @@
       <section class="view" id="view-pppoe-user-history" hidden>
         <button class="btn btn-sm" id="backToDisconnected" type="button">← Back to Most Disconnected</button>
 
-        <article class="card pad" style="margin-top: 1rem;">
+        <article class="card pad">
           <h2 id="historyUsername">User Connection History</h2>
-          <div class="grid-main" style="margin-top: 1rem;">
+          <div class="grid-main history-stats">
             <div>
               <div class="muted small">Total Connections</div>
-              <div class="stat-value" style="font-size: 2rem;" id="history-total-connected">0</div>
+              <div class="stat-value stat-lg" id="history-total-connected">0</div>
             </div>
             <div>
               <div class="muted small">Total Disconnections</div>
-              <div class="stat-value" style="font-size: 2rem;" id="history-total-disconnected">0</div>
+              <div class="stat-value stat-lg" id="history-total-disconnected">0</div>
             </div>
             <div>
               <div class="muted small">Last Connected</div>
@@ -486,6 +802,14 @@
   </header>
   <div class="drawer-body" id="drawerBody"></div>
 </aside>
+
+<nav class="bottom-nav" aria-label="Quick navigation">
+  <button type="button" data-view="dashboard"><svg class="ico" aria-hidden="true"><use href="#i-grid"/></svg><span>Home</span></button>
+  <button type="button" data-view="live-sessions"><svg class="ico" aria-hidden="true"><use href="#i-activity"/></svg><span>Online</span></button>
+  <button type="button" data-view="live-destinations"><svg class="ico" aria-hidden="true"><use href="#i-target"/></svg><span>Traffic</span></button>
+  <button type="button" data-view="all"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg><span>IPs</span></button>
+  <button type="button" id="bottomMenuBtn"><svg class="ico" aria-hidden="true"><use href="#i-layers"/></svg><span>Menu</span></button>
+</nav>
 
 <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>

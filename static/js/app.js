@@ -9,18 +9,23 @@
   const REFRESH_MS = 30000;
 
   const VIEWS = {
-    dashboard: { title: 'Dashboard', section: 'view-dashboard' },
-    all: { title: 'IP inventory', section: 'view-ips', endpoint: '/api/inventory' },
-    assigned: { title: 'Assigned IPs', section: 'view-ips', endpoint: '/api/assigned' },
-    free: { title: 'Free IPs', section: 'view-ips', endpoint: '/api/free' },
-    reports: { title: 'Reports', section: 'view-reports' },
-    networks: { title: 'Networks', section: 'view-networks' },
-    'live-sessions': { title: 'Active PPPoE & Queues', section: 'view-live-sessions' },
-    'live-destinations': { title: 'Destination Traffic', section: 'view-live-destinations' },
-    'pppoe-monitor': { title: 'Connection Monitoring', section: 'view-pppoe-monitor' },
-    'pppoe-events': { title: 'Recent PPPoE Events', section: 'view-pppoe-events' },
-    'pppoe-disconnected': { title: 'Most Disconnected Users', section: 'view-pppoe-disconnected' },
-    'pppoe-user-history': { title: 'User Connection History', section: 'view-pppoe-user-history' },
+    dashboard: { title: 'Dashboard', section: 'view-dashboard', sub: 'IP utilization across the networks you monitor' },
+    all: { title: 'IP inventory', section: 'view-ips', sub: 'Every monitored address and who holds it', endpoint: '/api/inventory' },
+    assigned: { title: 'Assigned IPs', section: 'view-ips', sub: 'Addresses assigned to PPPoE users', endpoint: '/api/assigned' },
+    free: { title: 'Free IPs', section: 'view-ips', sub: 'Addresses with no known PPPoE use', endpoint: '/api/free' },
+    reports: { title: 'Reports', section: 'view-reports', sub: 'Out-of-range assignments and disabled secrets' },
+    networks: { title: 'Networks', section: 'view-networks', sub: 'Choose which customer ranges to track' },
+    'ip-explorer': { title: 'IP Explorer', section: 'view-ip-explorer', sub: 'Kon IP kothay use hocche — PPP, DHCP, pool, route, firewall, sob ek jaygay' },
+    olt: { title: 'OLT Monitoring', section: 'view-olt', sub: 'ONU RX/TX, OLT RX, PON load, uplink — SNMP cache theke' },
+    'live-sessions': { title: 'Active PPPoE & Queues', section: 'view-live-sessions', sub: 'Online users, interface rates and queue activity' },
+    'live-destinations': { title: 'Destination Traffic', section: 'view-live-destinations', sub: 'Probable service per user, total usage and peak times — no DNS change needed' },
+    routing: { title: 'Routing Manager', section: 'view-routing', sub: 'Send observed destinations to another ISP through a MikroTik address list' },
+    'routing-mangle': { title: 'Mangle Rules', section: 'view-routing-mangle', sub: 'Read-only view of your RouterOS mangle table' },
+    'looking-glass': { title: 'Looking Glass', section: 'view-looking-glass', sub: 'Traceroute from the MikroTik — peer / ASN path per destination' },
+    'pppoe-monitor': { title: 'Connection Monitoring', section: 'view-pppoe-monitor', sub: 'Connection and disconnection trends' },
+    'pppoe-events': { title: 'Recent PPPoE Events', section: 'view-pppoe-events', sub: 'Latest connect and disconnect events' },
+    'pppoe-disconnected': { title: 'Most Disconnected Users', section: 'view-pppoe-disconnected', sub: 'Users with the most disconnections' },
+    'pppoe-user-history': { title: 'User Connection History', section: 'view-pppoe-user-history', sub: 'Connection timeline for one user' },
   };
   const STATUS_LABEL = {
     assigned: 'Assigned', free: 'Free', reserved: 'Reserved', conflict: 'Conflict',
@@ -57,6 +62,7 @@
   const clear = (node) => { node.replaceChildren(); return node; };
   const fmtNum = (n) => Number(n).toLocaleString();
   const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString() : '');
+  window.IPMGR = { h, clear, toast: (...a) => toast(...a), api: (...a) => api(...a), $, fmtTime, fmtNum };
 
   function toast(message, kind = 'ok') {
     const t = h('div', { class: 'toast ' + kind, role: kind === 'err' ? 'alert' : 'status', text: message });
@@ -626,7 +632,9 @@
     state.view = view;
     document.querySelectorAll('.view').forEach((s) => { s.hidden = s.id !== VIEWS[view].section; });
     document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    document.querySelectorAll('.bottom-nav button[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     $('pageTitle').textContent = VIEWS[view].title;
+    $('pageSub').textContent = VIEWS[view].sub || '';
     document.title = `${VIEWS[view].title} · PPPoE IP Manager`;
     $('statusWrap').hidden = view !== 'all';
     $('ipsFreeNote').hidden = view !== 'free';
@@ -643,6 +651,11 @@
       return loadNetworks();
     }
     if (v.startsWith('live-')) return loadLive(v.slice(5));
+    if (v === 'routing') return window.IPMGR.routing.load(!!silent);
+    if (v === 'routing-mangle') return window.IPMGR.routing.loadMangle();
+    if (v === 'looking-glass') return window.IPMGR.lookingGlass.load();
+    if (v === 'ip-explorer') return window.IPMGR.ipExplorer.load();
+    if (v === 'olt') return window.IPMGR.olt.load();
     if (v === 'pppoe-monitor') return loadPPPoEDashboard();
     if (v === 'pppoe-events') return loadPPPoEEvents();
     if (v === 'pppoe-disconnected') return loadDisconnectedUsers();
@@ -690,7 +703,7 @@
     prefs.set('autoRefresh', on);
     clearInterval(timer);
     timer = on ? setInterval(() => {
-      if (!document.hidden && !state.view.startsWith('live-') && state.view !== 'pppoe-events') {
+      if (!document.hidden && !state.view.startsWith('live-') && state.view !== 'pppoe-events' && state.view !== 'routing') {
         refresh({ silent: true });
       }
     }, REFRESH_MS) : null;
@@ -710,6 +723,8 @@
     $('autoRefresh').checked = prefs.get('autoRefresh', 'true') !== 'false';
 
     document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
+    document.querySelectorAll('.bottom-nav button[data-view]').forEach((b) => b.addEventListener('click', () => go(b.dataset.view)));
+    $('bottomMenuBtn').addEventListener('click', () => $('menuBtn').click());
     document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => go(b.dataset.goto)));
     document.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('click', () => exportCsv(b.dataset.export)));
     window.addEventListener('hashchange', () => showView(location.hash.slice(1)));
@@ -723,6 +738,8 @@
         state.chart.data.datasets[0].backgroundColor = [cssVar('--c-assigned'), cssVar('--c-free'), cssVar('--c-other')];
         state.chart.update();
       }
+      resetDestCharts(); // rebuilt with the new theme colours on the next render
+      if (live.chart) { live.chart.destroy(); live.chart = null; renderGraph(); }
     });
     $('menuBtn').addEventListener('click', () => {
       const open = !$('sidebar').classList.contains('open');
@@ -775,6 +792,9 @@
       live.destQuery = setTimeout(() => loadLive('destinations'), 300);
     });
     $('live-graph-source').addEventListener('change', renderGraph);
+    $('live-destinations-reset').addEventListener('click', resetDestinationTotals);
+    document.querySelectorAll('[data-dest-tab]').forEach((b) => b.addEventListener('click', () => setDestTab(b.dataset.destTab)));
+    if (!['service', 'user', 'destination', 'asn', 'live'].includes(dest.tab)) dest.tab = 'service';
     setInterval(() => {
       if (!$('autoRefresh').checked || document.hidden) return;
       if (state.view === 'live-sessions') loadLive('sessions');
@@ -980,8 +1000,8 @@
       live.chart = new Chart($('live-bandwidth-chart'), {
         type: 'line',
         data: { labels: [], datasets: [
-          { label: 'Upload (Mbps)', data: [], borderColor: '#dd850b', pointRadius: 0 },
-          { label: 'Download (Mbps)', data: [], borderColor: '#3287ee', pointRadius: 0 },
+          { label: 'Upload (Mbps)', data: [], borderColor: cssVar('--c-up'), pointRadius: 0 },
+          { label: 'Download (Mbps)', data: [], borderColor: cssVar('--c-down'), pointRadius: 0 },
         ] },
         options: { maintainAspectRatio: false, animation: false, scales: { y: { beginAtZero: true } } },
       });
@@ -1044,20 +1064,377 @@
     return rows.length + ' active sessions · ' + measured + ' with interface rates';
   }
 
-  function renderDestinations(data) {
+  // ------------------------------------------------------------------ destination traffic
+  const dest = {
+    tab: prefs.get('destTab2', 'service'), data: null, rendered: null, query: '',
+    open: { service: new Set(), user: new Set(), destination: new Set(), asn: new Set() },
+    timeline: null, hourly: null,
+  };
+
+  function fmtDuration(seconds) {
+    const s = Math.round(seconds);
+    if (s < 60) return `${s} s`;
+    const m = Math.floor(s / 60);
+    if (m < 60) return `${m} min`;
+    const hrs = Math.floor(m / 60);
+    if (hrs < 48) return `${hrs} h ${m % 60} min`;
+    return `${Math.floor(hrs / 24)} d ${hrs % 24} h`;
+  }
+  const fmtWhen = (iso) => new Date(iso).toLocaleString([], {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+  const hm = (d) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  function fmtHourRange(iso) {
+    const start = new Date(iso);
+    return `${start.toLocaleDateString([], { month: 'short', day: 'numeric' })} · ${hm(start)}–${hm(new Date(start.getTime() + 3600000))}`;
+  }
+  const pct = (part, whole) => (whole > 0 ? Math.round((1000 * part) / whole) / 10 : 0);
+  const down = (x) => '↓ ' + fmtBytes(x);
+  const up = (x) => '↑ ' + fmtBytes(x);
+
+  function resetDestCharts() {
+    for (const key of ['timeline', 'hourly']) {
+      if (dest[key]) { dest[key].destroy(); dest[key] = null; }
+    }
+    if (dest.data) renderDestCharts(dest.data.usage);
+  }
+
+  function rateUnit(maxBps) {
+    if (maxBps >= 1e9) return ['Gbps', 1e9];
+    if (maxBps >= 1e6) return ['Mbps', 1e6];
+    return ['Kbps', 1e3];
+  }
+  function byteUnit(maxBytes) {
+    if (maxBytes >= 1024 ** 3) return ['GB', 1024 ** 3];
+    if (maxBytes >= 1024 ** 2) return ['MB', 1024 ** 2];
+    return ['KB', 1024];
+  }
+
+  function renderDestCharts(usage) {
+    if (!window.Chart) return;
+    const down_c = cssVar('--c-down'), up_c = cssVar('--c-up'), muted = cssVar('--muted'), grid = cssVar('--border');
+    const common = {
+      maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, color: muted } } },
+    };
+    const axis = (title, stacked) => ({
+      stacked, beginAtZero: true, grid: { color: grid }, ticks: { color: muted },
+      title: { display: true, text: title, color: muted },
+    });
+
+    // --- bandwidth over time (stacked: top edge = download + upload)
+    const points = usage.timeline;
+    $('dest-timeline-empty').hidden = points.length > 1;
+    if (points.length) {
+      const [unit, div] = rateUnit(Math.max(...points.map((p) => p.up_bps + p.down_bps)));
+      const spansDays = new Date(points.at(-1).at) - new Date(points[0].at) > 20 * 3600000;
+      const labels = points.map((p) => (spansDays
+        ? new Date(p.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+        : new Date(p.at).toLocaleTimeString([], { hour12: false })));
+      const peakAt = usage.summary.peak?.at;
+      const peakIdx = points.findIndex((p) => p.at === peakAt);
+      if (!dest.timeline) {
+        dest.timeline = new Chart($('dest-timeline-chart'), {
+          type: 'line',
+          data: { labels: [], datasets: [
+            { label: 'Download', data: [], borderColor: down_c, backgroundColor: down_c + '40', fill: true, pointRadius: 0, borderWidth: 1.6, tension: .25 },
+            { label: 'Upload', data: [], borderColor: up_c, backgroundColor: up_c + '40', fill: '-1', pointRadius: 0, borderWidth: 1.6, tension: .25 },
+          ] },
+          options: { ...common, scales: { x: { grid: { display: false }, ticks: { color: muted, maxTicksLimit: 6, maxRotation: 0 } }, y: axis('', true) },
+            plugins: { ...common.plugins, tooltip: { callbacks: {
+              footer: (items) => 'Total ' + (items.reduce((a, i) => a + i.parsed.y, 0)).toFixed(2) + ' ' + dest.timelineUnit,
+            } } } },
+        });
+      }
+      const chart = dest.timeline;
+      dest.timelineUnit = unit;
+      chart.options.scales.y.title.text = unit;
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = points.map((p) => p.down_bps / div);
+      chart.data.datasets[1].data = points.map((p) => p.up_bps / div);
+      chart.data.datasets[1].pointRadius = (ctx) => (ctx.dataIndex === peakIdx ? 6 : 0);
+      chart.data.datasets[1].pointBackgroundColor = cssVar('--bad');
+      chart.data.datasets[1].pointBorderColor = cssVar('--surface');
+      chart.data.datasets[1].pointBorderWidth = 2;
+      chart.update('none');
+    }
+
+    // --- usage by hour (busiest hour at full strength)
+    const hours = usage.hourly;
+    $('dest-hourly-empty').hidden = hours.length > 0;
+    if (hours.length) {
+      const [unit, div] = byteUnit(Math.max(...hours.map((x) => x.up + x.down)));
+      const busiest = usage.summary.busiest_hour?.at;
+      const shade = (base, x) => (x.at === busiest ? base : base + '88');
+      if (!dest.hourly) {
+        dest.hourly = new Chart($('dest-hourly-chart'), {
+          type: 'bar',
+          data: { labels: [], datasets: [{ label: 'Download', data: [] }, { label: 'Upload', data: [] }] },
+          options: { ...common, scales: { x: { stacked: true, grid: { display: false }, ticks: { color: muted, maxTicksLimit: 6, maxRotation: 0 } }, y: axis('', true) },
+            plugins: { ...common.plugins, tooltip: { callbacks: {
+              title: (items) => fmtHourRange(dest.hourlyAt[items[0].dataIndex]),
+              footer: (items) => 'Total ' + items.reduce((a, i) => a + i.parsed.y, 0).toFixed(2) + ' ' + dest.hourlyUnit,
+            } } } },
+        });
+      }
+      const chart = dest.hourly;
+      dest.hourlyUnit = unit;
+      dest.hourlyAt = hours.map((x) => x.at);
+      chart.options.scales.y.title.text = unit;
+      chart.data.labels = hours.map((x) => (hours.length > 24
+        ? new Date(x.at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+        : hm(new Date(x.at))));
+      chart.data.datasets[0].data = hours.map((x) => x.down / div);
+      chart.data.datasets[1].data = hours.map((x) => x.up / div);
+      chart.data.datasets[0].backgroundColor = hours.map((x) => shade(down_c, x));
+      chart.data.datasets[1].backgroundColor = hours.map((x) => shade(up_c, x));
+      chart.update('none');
+    }
+  }
+
+  function renderKpis(data) {
+    const { summary, timeline } = data.usage;
+    const set = (id, text) => { $(id).textContent = text; };
+    set('kpi-total', summary.samples ? fmtBytes(summary.total) : '—');
+    set('kpi-down', fmtBytes(summary.down));
+    set('kpi-up', fmtBytes(summary.up));
+    set('kpi-total-sub', summary.samples
+      ? `Since ${fmtWhen(summary.since)} · ${fmtDuration(summary.measured_seconds)} measured` : 'Waiting for the first samples…');
+    const peak = summary.peak;
+    set('kpi-peak', peak ? fmtBits(peak.bps) : '—');
+    set('kpi-peak-time', peak ? fmtWhen(peak.at) : '');
+    set('kpi-peak-sub', peak ? `↓ ${fmtBits(peak.down_bps)} · ↑ ${fmtBits(peak.up_bps)}` : '');
+    const hour = summary.busiest_hour;
+    set('kpi-hour', hour ? fmtBytes(hour.total) : '—');
+    set('kpi-hour-time', hour ? fmtHourRange(hour.at) : '');
+    set('kpi-hour-sub', hour ? `↓ ${fmtBytes(hour.down)} · ↑ ${fmtBytes(hour.up)}` : '');
+    const last = timeline.at(-1);
+    set('kpi-rate', last ? fmtBits(last.up_bps + last.down_bps) : '—');
+    set('kpi-rate-sub', last ? `↓ ${fmtBits(last.down_bps)} · ↑ ${fmtBits(last.up_bps)}` : 'Collecting the next sample');
+    set('kpi-avg', summary.samples ? `Average ${fmtBits(summary.avg_bps)}` : '');
+  }
+
+  const SVC_CLASS = [
+    [/youtube|google/, 'svc-google'], [/facebook|meta|messenger/, 'svc-meta'],
+    [/whatsapp/, 'svc-whatsapp'], [/instagram/, 'svc-instagram'],
+    [/netflix/, 'svc-netflix'], [/tiktok/, 'svc-tiktok'],
+    [/telegram/, 'svc-telegram'], [/cloudflare/, 'svc-cloudflare'],
+    [/local|bdix|bd ftp/, 'svc-local'], [/microsoft|windows/, 'svc-microsoft'],
+    [/apple/, 'svc-apple'], [/amazon|cloudfront/, 'svc-amazon'],
+    [/akamai|fastly/, 'svc-cdn'], [/discord/, 'svc-discord'],
+    [/zoom/, 'svc-zoom'], [/twitch/, 'svc-twitch'], [/spotify/, 'svc-spotify'],
+  ];
+  function serviceChip(service, confidence) {
+    const name = service || 'Unknown service';
+    const cls = (SVC_CLASS.find(([re]) => re.test(name.toLowerCase())) || [null, 'svc-other'])[1];
+    const conf = ['high', 'medium', 'low'].includes(confidence) ? confidence : 'low';
+    return h('span', { class: `svc-chip ${cls}`, title: `Probable service · ${conf} confidence` },
+      h('i', { class: `conf-dot conf-${conf}`, 'aria-hidden': 'true' }), name);
+  }
+  const destCell = (l) => h('span', {},
+    h('span', { class: 'mono', text: l.destination }),
+    l.hostname ? h('span', { class: 'sub mono', text: l.hostname }) : null);
+
+  const WHO = {
+    service: {
+      rows: (u) => u.by_service || [],
+      head: ['User', 'Destination IP', 'ASN'],
+      cells: (l) => [l.name, destCell(l), l.asn || '—'],
+      title: (i) => i.label,
+      sub: (i) => `${i.confidence || 'low'} confidence · ${fmtNum(i.link_count)} connection${i.link_count === 1 ? '' : 's'} (user → IP)`,
+      noun: 'services',
+      chip: (i) => serviceChip(i.label, i.confidence),
+      chipTitle: true,
+    },
+    user: {
+      rows: (u) => u.by_user,
+      head: ['Probable service', 'Destination IP', 'ASN'],
+      cells: (l) => [serviceChip(l.service, l.confidence), destCell(l), l.asn || '—'],
+      title: (i) => i.label,
+      sub: (i) => `${i.ip} · ${fmtNum(i.link_count)} destination${i.link_count === 1 ? '' : 's'}`,
+      noun: 'users',
+    },
+    destination: {
+      rows: (u) => u.by_destination,
+      head: ['User', 'Client IP'],
+      cells: (l) => [l.name, h('span', { class: 'mono', text: l.ip })],
+      title: (i) => i.label,
+      sub: (i) => `${i.service || 'Unknown service'} · ${i.asn || 'no ASN'} · ${fmtNum(i.link_count)} user${i.link_count === 1 ? '' : 's'}`,
+      noun: 'destinations',
+      chip: (i) => serviceChip(i.service, i.confidence),
+    },
+    asn: {
+      rows: (u) => u.by_asn,
+      head: ['User', 'Probable service', 'Destination IP'],
+      cells: (l) => [l.name, serviceChip(l.service, 'medium'), destCell(l)],
+      title: (i) => i.label,
+      sub: (i) => `${fmtNum(i.link_count)} connection${i.link_count === 1 ? '' : 's'} (user → IP)`,
+      noun: 'asns',
+    },
+  };
+
+  function renderTopServices(data) {
+    const box = $('dest-top-services');
+    if (!box) return;
+    const rows = (data.usage.by_service || []).slice(0, 6);
+    clear(box);
+    if (!rows.length) {
+      box.append(h('p', { class: 'hero-empty', text: 'Collecting samples… top services will appear here.' }));
+      return;
+    }
+    const total = data.usage.summary.total || rows.reduce((a, r) => a + r.total, 0);
+    for (const row of rows) {
+      const share = total > 0 ? Math.max(2, Math.round((100 * row.total) / total)) : 0;
+      const btn = h('button', { class: 'top-svc', type: 'button',
+          title: `See who uses ${row.label}` },
+        serviceChip(row.label, row.confidence),
+        h('span', { class: 'top-svc-bar' }, h('i', {})),
+        h('span', { class: 'top-svc-val', text: `${fmtBytes(row.total)} · ${pct(row.total, total)}%` }));
+      btn.querySelector('.top-svc-bar i').style.width = share + '%';
+      btn.addEventListener('click', () => {
+        dest.open.service.add(row.label);
+        setDestTab('service');
+        document.querySelector('.who-head')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+      box.append(btn);
+    }
+  }
+
+  function chevron() { // SVG nodes need the SVG namespace, so h() cannot build them
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'ico who-chev');
+    svg.setAttribute('aria-hidden', 'true');
+    const use = document.createElementNS(ns, 'use');
+    use.setAttribute('href', '#i-chevron');
+    svg.append(use);
+    return svg;
+  }
+
+  function splitBar(upBytes, downBytes, scale) {
+    const bar = h('div', { class: 'split-bar', role: 'img', 'aria-label': `${fmtBytes(downBytes)} download, ${fmtBytes(upBytes)} upload` });
+    const seg = (cls, value) => { const i = h('i', { class: cls }); i.style.width = `${scale > 0 ? Math.min(100, (100 * value) / scale) : 0}%`; return i; };
+    bar.append(seg('down', downBytes), seg('up', upBytes));
+    return bar;
+  }
+
+  function linksTable(def, item) {
+    const rows = item.links.map((l) => h('tr', {},
+      ...def.cells(l).map((c) => h('td', {}, c)),
+      h('td', { class: 'num', text: down(l.down) }),
+      h('td', { class: 'num', text: up(l.up) }),
+      h('td', { class: 'num', text: fmtBytes(l.total) }),
+      h('td', { class: 'share' }, splitBar(l.up, l.down, item.total), ' '),
+      h('td', {}, h('button', { class: 'btn btn-sm', type: 'button',
+        title: 'Traceroute from the MikroTik to this destination',
+        onclick: () => window.IPMGR.lookingGlass.traceDestination(
+          l.destination || item.label, l.name || item.label, l.service || item.service || ''),
+      }, 'Trace path'))));
+    const box = h('div', { class: 'who-links' },
+      h('table', {},
+        h('thead', {}, h('tr', {}, ...def.head.map((t) => h('th', { text: t })),
+          h('th', { class: 'num', text: 'Download' }), h('th', { class: 'num', text: 'Upload' }),
+          h('th', { class: 'num', text: 'Total' }), h('th', { text: 'Share' }), h('th', { text: 'Path' }))),
+        h('tbody', {}, rows)));
+    if (item.link_count > item.links.length) {
+      box.append(h('p', { class: 'who-more', text: `+ ${fmtNum(item.link_count - item.links.length)} smaller connection(s) not shown` }));
+    }
+    return box;
+  }
+
+  function renderWho(data) {
+    const tab = dest.tab;
+    const isLive = tab === 'live';
+    $('dest-who-list').hidden = isLive;
+    $('dest-live').hidden = !isLive;
+    document.querySelectorAll('[data-dest-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.destTab === tab)));
+    if (isLive) { $('dest-who-note').textContent = 'The latest 10-second sample, not the running totals.'; return; }
+
+    const def = WHO[tab];
+    const items = def.rows(data.usage);
+    const total = data.usage.counts[def.noun];
+    const list = clear($('dest-who-list'));
+    $('dest-who-note').textContent = dest.query
+      ? `Filtered by “${dest.query}”. The cards and graphs above always show everything.`
+      : 'Ranked by total bandwidth since counting started. Click a row to see the other side of each connection.';
+    if (!items.length) {
+      list.append(h('div', { class: 'empty', text: dest.query ? 'Nothing matches this search.'
+        : 'No traffic has been counted yet. Keep this page open; totals build up every 10 seconds.' }));
+      return;
+    }
+    const top = items[0].total;
+    items.forEach((item, index) => {
+      const key = item.label;
+      const isOpen = dest.open[tab].has(key);
+      const details = h('details', { class: 'who-item', open: isOpen },
+        h('summary', {},
+          h('span', { class: 'who-rank', text: index + 1 }),
+          h('div', { class: 'who-name' },
+            h('div', { class: 'who-title-row' },
+              def.chipTitle ? null : h('b', { text: def.title(item), title: def.title(item) }),
+              def.chip ? def.chip(item) : null),
+            h('span', { text: def.sub(item), title: def.sub(item) })),
+          splitBar(item.up, item.down, top),
+          h('div', { class: 'who-total' }, fmtBytes(item.total), h('span', { text: `${down(item.down)} · ${up(item.up)}` })),
+          chevron()));
+      let built = false;
+      const build = () => { if (!built) { details.append(linksTable(def, item)); built = true; } };
+      if (isOpen) build();
+      details.addEventListener('toggle', () => {
+        if (details.open) { dest.open[tab].add(key); build(); } else dest.open[tab].delete(key);
+      });
+      list.append(details);
+    });
+    if (total > items.length) {
+      list.append(h('div', { class: 'rank-more', text: `Showing the top ${fmtNum(items.length)} of ${fmtNum(total)} ${def.noun}. Use the search box to find a specific one.` }));
+    }
+  }
+
+  function renderLiveTables(data) {
     for (const [id, rows] of [['top', data.top], ['destinations', data.rows]]) {
       const body = clear($('live-' + id + '-body'));
       for (const row of rows) {
-        const columns = [row.destination, row.asn || '—',
-          fmtNum(row.up) + ' B', fmtNum(row.down) + ' B', bandwidth(row.bps)];
-        if (id === 'destinations') columns.unshift(row.name, row.ip);
-        body.append(h('tr', {}, columns.map(text => h('td', { text }))));
+        const cells = [h('td', {}, serviceChip(row.service, row.confidence)),
+          h('td', {}, destCell(row)), h('td', { text: row.asn || '—' }),
+          h('td', { class: 'num', text: fmtBytes(row.up) }), h('td', { class: 'num', text: fmtBytes(row.down) }),
+          h('td', { class: 'num', text: bandwidth(row.bps) })];
+        if (id === 'destinations') cells.unshift(h('td', { text: row.name }), h('td', { class: 'mono', text: row.ip }));
+        body.append(h('tr', {}, cells));
       }
-      if (!rows.length) body.append(h('tr', {}, h('td', {
-        colspan: id === 'top' ? 5 : 7, text: 'No traffic measured in this sample.',
-      })));
+      if (!rows.length) body.append(h('tr', {}, h('td', { colspan: id === 'top' ? 6 : 8, text: 'No traffic measured in this sample.' })));
     }
-    return 'Showing ' + data.rows.length + ' of ' + data.total + ' client/destination pairs · bytes since previous sample';
+  }
+
+  function renderDestinations(data, { force = false } = {}) {
+    dest.data = data;
+    const stamp = data.sampled_at + '|' + dest.query + '|' + dest.tab;
+    if (force || dest.rendered !== stamp) {
+      dest.rendered = stamp;
+      renderKpis(data);
+      renderTopServices(data);
+      renderDestCharts(data.usage);
+      renderWho(data);
+      renderLiveTables(data);
+    }
+    return `Showing ${fmtNum(data.rows.length)} of ${fmtNum(data.total)} active connections in the latest sample`;
+  }
+
+  function setDestTab(tab) {
+    dest.tab = tab;
+    prefs.set('destTab2', tab);
+    if (dest.data) renderDestinations(dest.data, { force: true });
+  }
+
+  async function resetDestinationTotals() {
+    if (!window.confirm('Clear the running bandwidth totals and start counting again? This does not change anything on the router.')) return;
+    try {
+      await api('/api/pppoe/live/destinations/reset', { method: 'POST' });
+      toast('Totals cleared. Counting again from now.');
+      dest.rendered = null;
+      await loadLive('destinations');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
   }
 
   async function loadLive(mode) {
@@ -1072,6 +1449,7 @@
       const data = await api('/api/pppoe/live/' + mode + params);
       if (state.view !== 'live-' + mode || (mode === 'destinations' && query !== search.value)) return;
       if (mode === 'sessions') live.sample = data;
+      else dest.query = query.trim();
       const detail = mode === 'sessions' ? renderSessions(data) : renderDestinations(data);
       status.textContent = [detail, 'Updated ' + fmtTime(data.sampled_at),
         ...(data.warming ? ['Collecting the next sample for rates'] : []), ...data.warnings].join(' · ');
@@ -1117,7 +1495,7 @@
             h('td', { text: event.username || '-' }),
             h('td', {}, createEventBadge(event.event_type)),
             h('td', { text: event.ip_address || '-' }),
-            h('td', { text: event.message, style: 'max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;', title: event.message })
+            h('td', { class: 'cell-ellipsis', text: event.message, title: event.message })
           ));
         });
       }
@@ -1206,7 +1584,7 @@
             h('td', {}, createEventBadge(event.event_type)),
             h('td', { text: event.ip_address || '-' }),
             h('td', { text: event.disconnect_reason || '-' }),
-            h('td', { text: event.message, style: 'max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;', title: event.message })
+            h('td', { class: 'cell-ellipsis', text: event.message, title: event.message })
           ));
         });
       }
